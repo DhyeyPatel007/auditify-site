@@ -66,7 +66,11 @@ export function validateTarget(raw: string): URL {
   const input = raw.trim();
   if (!input) throw new ScanError("Enter a website address to scan.", 400);
   if (input.length > 2048) throw new ScanError("That address is too long.", 400);
-  const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(input) ? input : `https://${input}`;
+  // "example.com:443/path" has no scheme — the colon is a port separator.
+  // Only treat a leading "word:" as a scheme when what follows is not a
+  // port number, so host:port input is not misread as protocol "example.com:".
+  const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:(?!\d+(?:[/?#]|$))/.test(input);
+  const withScheme = hasScheme ? input : `https://${input}`;
   let url: URL;
   try {
     url = new URL(withScheme);

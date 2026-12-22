@@ -31,6 +31,9 @@ test("validateTarget normalizes and rejects unsafe targets", () => {
   assert.throws(() => validateTarget("ftp://example.com"));
   assert.throws(() => validateTarget("https://user:pass@example.com"));
   assert.throws(() => validateTarget("https://example.com:8080"));
+  // Bare host:port is a port, not a scheme named "example.com".
+  assert.equal(validateTarget("example.com:443/pricing").href, "https://example.com/pricing");
+  assert.throws(() => validateTarget("example.com:8080"), /ports 80 and 443/);
   assert.throws(() => validateTarget(""));
 });
 
