@@ -1,0 +1,50 @@
+// Unit tests for the pure scan helpers. Run: npm test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  attr,
+  fmtBytes,
+  getTitle,
+  gradeFor,
+  isPublicIp,
+  stripToText,
+  validateTarget,
+} from "./scan-helpers.ts";
+
+test("isPublicIp rejects private, loopback and metadata addresses", () => {
+  for (const ip of ["10.0.0.1", "172.16.0.1", "192.168.1.1", "127.0.0.1",
+    "169.254.169.254", "0.0.0.0", "224.0.0.1", "::1", "fe80::1", "fd00::1",
+    "::ffff:127.0.0.1", "not-an-ip"]) {
+    assert.equal(isPublicIp(ip), false, ip);
+  }
+});
+
+test("isPublicIp accepts public addresses", () => {
+  for (const ip of ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"]) {
+    assert.equal(isPublicIp(ip), true, ip);
+  }
+});
+
+test("validateTarget normalizes and rejects unsafe targets", () => {
+  assert.equal(validateTarget("example.com").href, "https://example.com/");
+  assert.throws(() => validateTarget("ftp://example.com"));
+  assert.throws(() => validateTarget("https://user:pass@example.com"));
+  assert.throws(() => validateTarget("https://example.com:8080"));
+  assert.throws(() => validateTarget(""));
+});
+
+test("attr reads quoted and unquoted values", () => {
+  assert.equal(attr('<img src="a.png" alt=\'hi\'>', "alt"), "hi");
+  assert.equal(attr("<img src=a.png>", "src"), "a.png");
+  assert.equal(attr('<img src="a.png">', "alt"), null);
+});
+
+test("getTitle, stripToText, fmtBytes, gradeFor basics", () => {
+  assert.equal(getTitle("<title>  Hello   world </title>"), "Hello world");
+  assert.equal(getTitle("<p>none</p>"), null);
+  assert.equal(stripToText("Fish &amp; Chips"), "Fish & Chips");
+  assert.equal(fmtBytes(512), "512 B");
+  assert.equal(fmtBytes(2048), "2 KB");
+  assert.equal(gradeFor(95), "A");
+  assert.equal(gradeFor(40), "F");
+});
