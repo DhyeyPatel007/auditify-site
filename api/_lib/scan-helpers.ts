@@ -16,6 +16,8 @@ export function ipv4Public(ip: string): boolean {
   if (a === 192 && b === 168) return false; // 192.168/16
   if (a === 127) return false; // 127/8
   if (a === 169 && b === 254) return false; // 169.254/16 (link-local + cloud metadata)
+  if (a === 100 && b >= 64 && b <= 127) return false; // 100.64/10 CGNAT shared space
+  if (a === 192 && b === 0 && parts[2] === 0) return false; // 192.0.0/24 IETF special registry
   if (a === 0) return false; // 0/8
   if (a === 198 && b === 18) return false; // 198.18/15 benchmarking (2nd octet 18-19)
   if (a === 198 && b === 19) return false; // 198.18/15 continued
@@ -40,6 +42,8 @@ export function ipv6Public(ip: string): boolean {
   if ((val & 0xffc0) === 0xfe80) return false; // fe80::/10 link-local
   if ((val & 0xfe00) === 0xfc00) return false; // fc00::/7 unique-local
   if ((val & 0xff00) === 0xff00) return false; // ff00::/8 multicast
+  if (val === 0x2001 && parseInt(low.split(":")[1] || "0", 16) === 0x0db8)
+    return false; // 2001:db8::/32 documentation range
   return val >= 0x2000 && val <= 0x3fff; // 2000::/3 global unicast only
 }
 

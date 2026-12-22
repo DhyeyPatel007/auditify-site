@@ -14,13 +14,14 @@ import {
 test("isPublicIp rejects private, loopback and metadata addresses", () => {
   for (const ip of ["10.0.0.1", "172.16.0.1", "192.168.1.1", "127.0.0.1",
     "169.254.169.254", "0.0.0.0", "224.0.0.1", "::1", "fe80::1", "fd00::1",
-    "::ffff:127.0.0.1", "not-an-ip"]) {
+    "::ffff:127.0.0.1", "100.64.0.1", "100.127.255.254", "192.0.0.1",
+    "2001:db8::1", "not-an-ip"]) {
     assert.equal(isPublicIp(ip), false, ip);
   }
 });
 
 test("isPublicIp accepts public addresses", () => {
-  for (const ip of ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"]) {
+  for (const ip of ["8.8.8.8", "1.1.1.1", "100.63.255.255", "100.128.0.1", "2606:4700:4700::1111"]) {
     assert.equal(isPublicIp(ip), true, ip);
   }
 });
