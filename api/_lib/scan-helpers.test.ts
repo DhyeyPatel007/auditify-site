@@ -49,6 +49,10 @@ test("getTitle, stripToText, fmtBytes, gradeFor basics", () => {
   assert.equal(getTitle("<title>  Hello   world </title>"), "Hello world");
   assert.equal(getTitle("<p>none</p>"), null);
   assert.equal(stripToText("Fish &amp; Chips"), "Fish & Chips");
+  assert.equal(stripToText("It&#39;s &#x2014; fine&nbsp;here"), "It's \u2014 fine here");
+  assert.equal(stripToText("bad &#99999999; entity"), "bad &#99999999; entity");
+  // Title length is measured on decoded text, not entity markup.
+  assert.equal(getTitle("<title>Tom &amp; Jerry</title>"), "Tom & Jerry");
   assert.equal(fmtBytes(512), "512 B");
   assert.equal(fmtBytes(2048), "2 KB");
   assert.equal(gradeFor(95), "A");

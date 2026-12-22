@@ -99,7 +99,7 @@ export function attr(tag: string, name: string): string | null {
 
 export function getTitle(html: string): string | null {
   const m = html.match(/<title[^>]*>([\s\S]*?)<\/title\s*>/i);
-  return m ? m[1].replace(/\s+/g, " ").trim() || null : null;
+  return m ? stripToText(m[1]).replace(/\s+/g, " ").trim() || null : null;
 }
 
 
@@ -108,7 +108,22 @@ export function countTag(html: string, tag: string): number {
 }
 
 export function stripToText(s: string): string {
-  return s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
+  return s
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => safeCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => safeCodePoint(parseInt(d, 10)))
+    .replace(/&apos;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
+function safeCodePoint(n: number): string {
+  // Out-of-range / surrogate code points stay literal instead of throwing.
+  if (!Number.isInteger(n) || n < 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff))
+    return `&#${n};`;
+  return String.fromCodePoint(n);
 }
 
 export function fmtBytes(n: number): string {
