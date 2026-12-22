@@ -91,7 +91,7 @@ export function validateTarget(raw: string): URL {
 
 export function attr(tag: string, name: string): string | null {
   const m = tag.match(
-    new RegExp(name + '\\s*=\\s*("([^"]*)"|\'([^\']*)\'|([^\\s>]+))', "i")
+    new RegExp("(?:^|\\s)" + name + '\\s*=\\s*("([^"]*)"|\'([^\']*)\'|([^\\s>]+))', "i")
   );
   if (!m) return null;
   return m[2] ?? m[3] ?? m[4] ?? null;

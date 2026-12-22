@@ -38,6 +38,11 @@ test("attr reads quoted and unquoted values", () => {
   assert.equal(attr('<img src="a.png" alt=\'hi\'>', "alt"), "hi");
   assert.equal(attr("<img src=a.png>", "src"), "a.png");
   assert.equal(attr('<img src="a.png">', "alt"), null);
+  // data-* attributes must not satisfy the real attribute check:
+  // data-alt is not alt text, data-src is a lazy-load placeholder.
+  assert.equal(attr('<img data-alt="x" src="a.png">', "alt"), null);
+  assert.equal(attr('<img data-src="lazy.png">', "src"), null);
+  assert.equal(attr('<img data-src="lazy.png" src="real.png">', "src"), "real.png");
 });
 
 test("getTitle, stripToText, fmtBytes, gradeFor basics", () => {
