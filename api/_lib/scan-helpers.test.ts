@@ -73,6 +73,18 @@ test("getTitle, stripToText, fmtBytes, gradeFor basics", () => {
   assert.equal(stripToText("bad &#99999999; entity"), "bad &#99999999; entity");
   // Title length is measured on decoded text, not entity markup.
   assert.equal(getTitle("<title>Tom &amp; Jerry</title>"), "Tom & Jerry");
+  // Common named entities decode; unknown ones and double-encoding don't.
+  assert.equal(getTitle("<title>Acme &mdash; Home &copy; 2026</title>"), "Acme — Home © 2026");
+  assert.equal(stripToText("a &nosuchentity; b"), "a &nosuchentity; b");
+  assert.equal(stripToText("&amp;lt;"), "&lt;");
+  // Browsers decode numeric references without a semicolon, and remap the
+  // C1 range through Windows-1252 (&#150; en dash, &#146; right quote).
+  assert.equal(stripToText("It&#39s &#150; fine"), "It's – fine");
+  assert.equal(stripToText("&#146;quoted&#X2019;"), "’quoted’");
+  // Attribute values are entity-decoded like a browser does, so link and
+  // image probes fetch the real URL and meta lengths measure real text.
+  assert.equal(attr('<a href="/s?a=1&amp;b=2">', "href"), "/s?a=1&b=2");
+  assert.equal(attr('<meta content="Tom &amp; Jerry">', "content"), "Tom & Jerry");
   assert.equal(fmtBytes(512), "512 B");
   assert.equal(fmtBytes(2048), "2 KB");
   assert.equal(gradeFor(95), "A");

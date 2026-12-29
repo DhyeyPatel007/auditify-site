@@ -30,7 +30,6 @@ import {
   getTitle,
   gradeFor,
   isPublicIp,
-  stripToText,
   validateTarget,
 } from "./_lib/scan-helpers.js";
 
@@ -544,7 +543,7 @@ async function runChecks(inp: AuditInput): Promise<Check[]> {
   // ---- SEO ----------------------------------------------------------------
   checks.push(
     title
-      ? c("title-present", "Page title present", "pass", `${title.length} ch`, `Title: “${stripToText(title).slice(0, 80)}”.`, "No action needed.", 2)
+      ? c("title-present", "Page title present", "pass", `${title.length} ch`, `Title: “${title.slice(0, 80)}”.`, "No action needed.", 2)
       : c("title-present", "Missing page title", "fail", "missing", "No <title> — search results and tabs show the raw URL.", "Add a unique, descriptive <title> to every page.", 2)
   );
   if (title) {

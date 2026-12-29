@@ -98,7 +98,10 @@ export function attr(tag: string, name: string): string | null {
     new RegExp("(?:^|\\s)" + name + '\\s*=\\s*("([^"]*)"|\'([^\']*)\'|([^\\s>]+))', "i")
   );
   if (!m) return null;
-  return m[2] ?? m[3] ?? m[4] ?? null;
+  const value = m[2] ?? m[3] ?? m[4] ?? null;
+  // Attribute values are entity-decoded by browsers: href="/s?a=1&amp;b=2"
+  // fetches ?a=1&b=2, and a meta description's length is its decoded text.
+  return value === null ? null : stripToText(value);
 }
 
 /**
@@ -121,23 +124,50 @@ export function countTag(html: string, tag: string): number {
   return (html.match(new RegExp(`<${tag}\\b`, "gi")) || []).length;
 }
 
+// Named entities that actually show up in titles and meta descriptions.
+// Unknown names stay literal; decoding is a single pass so "&amp;lt;"
+// becomes "&lt;" (what the browser shows), never "<".
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+  copy: "©", reg: "®", trade: "™", hellip: "…", mdash: "—", ndash: "–",
+  lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", laquo: "«", raquo: "»",
+  middot: "·", bull: "•", deg: "°", plusmn: "±", times: "×", divide: "÷",
+  cent: "¢", pound: "£", yen: "¥", euro: "€", rupee: "₹", sect: "§",
+  para: "¶", dagger: "†", permil: "‰", larr: "←", rarr: "→", uarr: "↑",
+  darr: "↓", harr: "↔", check: "✓", cross: "✗", star: "★", heart: "♥",
+};
+
+// HTML remaps numeric references in the C1 range through Windows-1252:
+// &#150; is an en dash and &#146; a right single quote in every browser.
+const C1_REMAP: Record<number, number> = {
+  0x80: 0x20ac, 0x82: 0x201a, 0x83: 0x0192, 0x84: 0x201e, 0x85: 0x2026,
+  0x86: 0x2020, 0x87: 0x2021, 0x88: 0x02c6, 0x89: 0x2030, 0x8a: 0x0160,
+  0x8b: 0x2039, 0x8c: 0x0152, 0x8e: 0x017d, 0x91: 0x2018, 0x92: 0x2019,
+  0x93: 0x201c, 0x94: 0x201d, 0x95: 0x2022, 0x96: 0x2013, 0x97: 0x2014,
+  0x98: 0x02dc, 0x99: 0x2122, 0x9a: 0x0161, 0x9b: 0x203a, 0x9c: 0x0153,
+  0x9e: 0x017e, 0x9f: 0x0178,
+};
+
 export function stripToText(s: string): string {
-  return s
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => safeCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => safeCodePoint(parseInt(d, 10)))
-    .replace(/&apos;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&");
+  return s.replace(
+    /&(#[xX][0-9a-fA-F]+;?|#\d+;?|[a-zA-Z][a-zA-Z0-9]+;)/g,
+    (whole, body: string) => {
+      if (body.startsWith("#x") || body.startsWith("#X")) {
+        return safeCodePoint(parseInt(body.slice(2), 16), whole);
+      }
+      if (body.startsWith("#")) {
+        return safeCodePoint(parseInt(body.slice(1), 10), whole);
+      }
+      return NAMED_ENTITIES[body.slice(0, -1).toLowerCase()] ?? whole;
+    }
+  );
 }
 
-function safeCodePoint(n: number): string {
+function safeCodePoint(n: number, whole: string): string {
   // Out-of-range / surrogate code points stay literal instead of throwing.
   if (!Number.isInteger(n) || n < 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff))
-    return `&#${n};`;
-  return String.fromCodePoint(n);
+    return whole;
+  return String.fromCodePoint(C1_REMAP[n] ?? n);
 }
 
 export function fmtBytes(n: number): string {
