@@ -24,6 +24,7 @@ export function ipv4Public(ip: string): boolean {
   if (a === 192 && b === 0 && parts[2] === 2) return false; // 192.0.2/24 TEST-NET-1
   if (a === 198 && b === 51 && parts[2] === 100) return false; // 198.51.100/24 TEST-NET-2
   if (a === 203 && b === 0 && parts[2] === 113) return false; // 203.0.113/24 TEST-NET-3
+  if (a === 192 && b === 88 && parts[2] === 99) return false; // 192.88.99/24 deprecated 6to4 relay
   if (a >= 224) return false; // multicast + reserved
   return true;
 }
@@ -42,8 +43,16 @@ export function ipv6Public(ip: string): boolean {
   if ((val & 0xffc0) === 0xfe80) return false; // fe80::/10 link-local
   if ((val & 0xfe00) === 0xfc00) return false; // fc00::/7 unique-local
   if ((val & 0xff00) === 0xff00) return false; // ff00::/8 multicast
-  if (val === 0x2001 && parseInt(low.split(":")[1] || "0", 16) === 0x0db8)
-    return false; // 2001:db8::/32 documentation range
+  if (val === 0x2002) return false; // 2002::/16 6to4 — embeds an IPv4 (possibly private) endpoint
+  if (val === 0x2001) {
+    // "2001::1" compresses the second group to 0.
+    const second = parseInt(low.split(":")[1] || "0", 16);
+    if (second === 0x0000) return false; // 2001::/32 Teredo — tunnels to an embedded IPv4
+    if (second === 0x0002) return false; // 2001:2::/48 benchmarking
+    if (second === 0x0db8) return false; // 2001:db8::/32 documentation range
+    if ((second & 0xfff0) === 0x0010) return false; // 2001:10::/28 ORCHID (deprecated)
+    if ((second & 0xfff0) === 0x0020) return false; // 2001:20::/28 ORCHIDv2 — cryptographic, not routable
+  }
   return val >= 0x2000 && val <= 0x3fff; // 2000::/3 global unicast only
 }
 

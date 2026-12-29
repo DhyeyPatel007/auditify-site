@@ -16,13 +16,21 @@ test("isPublicIp rejects private, loopback and metadata addresses", () => {
   for (const ip of ["10.0.0.1", "172.16.0.1", "192.168.1.1", "127.0.0.1",
     "169.254.169.254", "0.0.0.0", "224.0.0.1", "::1", "fe80::1", "fd00::1",
     "::ffff:127.0.0.1", "100.64.0.1", "100.127.255.254", "192.0.0.1",
-    "2001:db8::1", "not-an-ip"]) {
+    "2001:db8::1", "not-an-ip",
+    // Tunnel/special IPv6 inside 2000::/3 that embeds or hides an endpoint:
+    "2002:7f00:1::1", // 6to4 embedding 127.0.0.1
+    "2002:0808:0808::1", // 6to4 even with a public embedded IPv4
+    "2001::1", // Teredo
+    "2001:2::1", // benchmarking
+    "2001:20::1", "2001:2f::1", // ORCHIDv2 /28 edges
+    "192.88.99.1"]) {
     assert.equal(isPublicIp(ip), false, ip);
   }
 });
 
 test("isPublicIp accepts public addresses", () => {
-  for (const ip of ["8.8.8.8", "1.1.1.1", "100.63.255.255", "100.128.0.1", "2606:4700:4700::1111"]) {
+  for (const ip of ["8.8.8.8", "1.1.1.1", "100.63.255.255", "100.128.0.1", "2606:4700:4700::1111",
+    "2001:4860:4860::8888", "2001:30::1", "2003::1"]) {
     assert.equal(isPublicIp(ip), true, ip);
   }
 });
