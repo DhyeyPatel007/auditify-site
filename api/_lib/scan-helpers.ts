@@ -101,6 +101,16 @@ export function attr(tag: string, name: string): string | null {
   return m[2] ?? m[3] ?? m[4] ?? null;
 }
 
+/**
+ * Opening tags of one name, respecting quoted attribute values: a ">"
+ * inside quotes (alt="2 > 1", content="a > b") must not end the tag
+ * early and hide the attributes after it from the checks.
+ */
+export function findTags(html: string, tag: string): string[] {
+  const re = new RegExp(`<${tag}\\b(?:[^>"']|"[^"]*"|'[^']*')*>`, "gi");
+  return [...html.matchAll(re)].map((m) => m[0]);
+}
+
 export function getTitle(html: string): string | null {
   const m = html.match(/<title[^>]*>([\s\S]*?)<\/title\s*>/i);
   return m ? stripToText(m[1]).replace(/\s+/g, " ").trim() || null : null;

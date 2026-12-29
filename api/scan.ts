@@ -25,6 +25,7 @@ import {
   ScanError,
   attr,
   countTag,
+  findTags,
   fmtBytes,
   getTitle,
   gradeFor,
@@ -304,8 +305,7 @@ function getMetas(html: string): MetaMap {
   const byName = new Map<string, string>();
   const byProp = new Map<string, string>();
   let charset: string | null = null;
-  for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
-    const tag = m[0];
+  for (const tag of findTags(html, "meta")) {
     const cs = attr(tag, "charset");
     if (cs) charset = cs;
     const name = attr(tag, "name");
@@ -319,9 +319,7 @@ function getMetas(html: string): MetaMap {
 
 function getLinks(html: string, tagName: "a" | "link" | "img" | "script"): string[] {
   const out: string[] = [];
-  const re = new RegExp(`<${tagName}\\b[^>]*>`, "gi");
-  for (const m of html.matchAll(re)) {
-    const tag = m[0];
+  for (const tag of findTags(html, tagName)) {
     const href = tagName === "img" || tagName === "script" ? attr(tag, "src") : attr(tag, "href");
     if (href) out.push(href);
   }
@@ -508,12 +506,12 @@ async function runChecks(inp: AuditInput): Promise<Check[]> {
       ...getLinks(html, "img"),
       ...getLinks(html, "script"),
     ];
-    for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
-      const href = attr(m[0], "href");
+    for (const tag of findTags(html, "link")) {
+      const href = attr(tag, "href");
       if (href) subresources.push(href);
     }
-    for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
-      const srcset = attr(m[0], "srcset");
+    for (const tag of findTags(html, "img")) {
+      const srcset = attr(tag, "srcset");
       if (srcset) {
         const first = srcset.split(",")[0]?.trim().split(/\s+/)[0];
         if (first) subresources.push(first);
@@ -575,10 +573,12 @@ async function runChecks(inp: AuditInput): Promise<Check[]> {
     );
   }
 
-  const canon = html.match(/<link\b[^>]*rel=["']canonical["'][^>]*>/i);
+  const canon = findTags(html, "link").find((t) =>
+    (attr(t, "rel") || "").toLowerCase().split(/\s+/).includes("canonical")
+  );
   checks.push(
-    canon && attr(canon[0], "href")
-      ? c("canonical", "Canonical URL set", "pass", attr(canon[0], "href")!.slice(0, 40), "A canonical URL tells search engines which URL is authoritative.", "No action needed.", 2)
+    canon && attr(canon, "href")
+      ? c("canonical", "Canonical URL set", "pass", attr(canon, "href")!.slice(0, 40), "A canonical URL tells search engines which URL is authoritative.", "No action needed.", 2)
       : c("canonical", "No canonical URL", "warn", "missing", "Without a canonical, duplicate URLs split ranking signals.", 'Add <link rel="canonical" href="…">.', 2)
   );
 
@@ -627,15 +627,18 @@ async function runChecks(inp: AuditInput): Promise<Check[]> {
         : c("single-h1", "Multiple H1s", "warn", `${h1n}`, `${h1n} H1s dilute the page's topic signal.`, "Keep exactly one <h1> per page.", 2)
   );
 
-  const lang = html.match(/<html\b[^>]*>/i);
-  const langVal = lang ? attr(lang[0], "lang") : null;
+  const lang = findTags(html, "html")[0];
+  const langVal = lang ? attr(lang, "lang") : null;
   checks.push(
     langVal
       ? c("html-lang", "Language declared", "pass", langVal, `The page declares lang="${langVal}" for screen readers and translation.`, "No action needed.", 2)
       : c("html-lang", "Language not declared", "fail", "missing", "No lang attribute — screen readers guess pronunciation.", 'Add lang="en" (or the right code) to <html>.', 2)
   );
 
-  const iconLink = html.match(/<link\b[^>]*rel=["'](?:shortcut )?icon["'][^>]*>/i);
+  const iconLink = findTags(html, "link").find((t) => {
+    const rel = (attr(t, "rel") || "").toLowerCase().split(/\s+/);
+    return rel.includes("icon") || rel.includes("apple-touch-icon");
+  });
   const favProbe = iconLink ? null : await probeStatus(`${origin}/favicon.ico`, agent, signal, "HEAD");
   checks.push(
     iconLink || (favProbe && favProbe.status === 200)
@@ -700,7 +703,7 @@ async function runChecks(inp: AuditInput): Promise<Check[]> {
   );
 
   // Images: count, alt coverage, measured weight via HEAD
-  const imgTags = [...html.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]);
+  const imgTags = findTags(html, "img");
   const imgSrcs = imgTags
     .map((t) => attr(t, "src"))
     .filter((s): s is string => !!s && !s.startsWith("data:"));

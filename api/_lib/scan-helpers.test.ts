@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   attr,
+  findTags,
   fmtBytes,
   getTitle,
   gradeFor,
@@ -46,6 +47,22 @@ test("attr reads quoted and unquoted values", () => {
   assert.equal(attr('<img data-alt="x" src="a.png">', "alt"), null);
   assert.equal(attr('<img data-src="lazy.png">', "src"), null);
   assert.equal(attr('<img data-src="lazy.png" src="real.png">', "src"), "real.png");
+});
+
+test("findTags does not end a tag at a quoted >", () => {
+  // alt text containing ">" used to truncate the tag, hiding src from the
+  // image-weight and mixed-content checks and alt from the alt check.
+  const html = '<img alt="2 > 1" src="a.png"><img src=\'b.png\' alt=\'x>y\'>';
+  const tags = findTags(html, "img");
+  assert.equal(tags.length, 2);
+  assert.equal(attr(tags[0], "src"), "a.png");
+  assert.equal(attr(tags[0], "alt"), "2 > 1");
+  assert.equal(attr(tags[1], "alt"), "x>y");
+  // Meta description with ">" must not hide content= from the SEO checks.
+  const meta = findTags('<meta name="description" content="Plans > pricing">', "meta");
+  assert.equal(attr(meta[0], "content"), "Plans > pricing");
+  // A longer tag name sharing the prefix is not a match.
+  assert.equal(findTags("<image src='a.png'>", "img").length, 0);
 });
 
 test("getTitle, stripToText, fmtBytes, gradeFor basics", () => {
