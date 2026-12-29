@@ -186,6 +186,83 @@ export function fmtBytes(n: number): string {
 }
 
 
+// ---------------------------------------------------------------------------
+// Security-header evaluation. Presence alone is not protection: an invalid
+// X-Frame-Options value, Referrer-Policy: unsafe-url, Permissions-Policy
+// with a wildcard, or a CSP whose script directive is wide open must not
+// score a pass.
+// ---------------------------------------------------------------------------
+
+/** CSP directives as name -> source tokens. First occurrence wins (per spec). */
+export function parseCsp(csp: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const part of csp.split(";")) {
+    const tokens = part.trim().split(/\s+/).filter(Boolean);
+    if (!tokens.length) continue;
+    const name = tokens[0].toLowerCase();
+    if (!out.has(name)) out.set(name, tokens.slice(1));
+  }
+  return out;
+}
+
+/** Why the effective script directive is weak, or null when it is sound. */
+export function cspScriptWeakness(csp: string): string | null {
+  const dirs = parseCsp(csp);
+  // script-src-elem governs <script> elements and overrides script-src,
+  // which overrides default-src.
+  const name = ["script-src-elem", "script-src", "default-src"].find((n) => dirs.has(n));
+  if (!name) return "the policy has no script-src, script-src-elem or default-src directive";
+  const tokens = dirs.get(name)!.map((t) => t.toLowerCase());
+  // A nonce, hash or 'strict-dynamic' makes browsers ignore 'unsafe-inline'.
+  const inlineIgnored = tokens.some(
+    (t) => t.startsWith("'nonce-") || /^'sha(256|384|512)-/.test(t) || t === "'strict-dynamic'"
+  );
+  if (tokens.includes("'unsafe-inline'") && !inlineIgnored)
+    return `${name} allows 'unsafe-inline'`;
+  if (tokens.includes("'unsafe-eval'")) return `${name} allows 'unsafe-eval'`;
+  if (tokens.includes("*")) return `${name} allows scripts from any origin (*)`;
+  if (tokens.includes("data:")) return `${name} allows data: scripts`;
+  if (tokens.includes("https:") || tokens.includes("http:"))
+    return `${name} allows scripts from any ${tokens.includes("https:") ? "https" : "http"} origin`;
+  return null;
+}
+
+/** True only for a valid X-Frame-Options or a non-wildcard frame-ancestors. */
+export function frameProtection(xfo: string | null, csp: string | null): boolean {
+  const v = (xfo || "").trim().toUpperCase();
+  if (v === "DENY" || v === "SAMEORIGIN") return true;
+  if (!csp) return false;
+  const anc = parseCsp(csp).get("frame-ancestors");
+  return !!anc && anc.length > 0 && !anc.includes("*");
+}
+
+/** Why a Referrer-Policy value is weak, or null. Browsers use the last
+ *  recognized token in a comma-separated fallback list. */
+export function referrerPolicyWeakness(value: string): string | null {
+  const known = new Set([
+    "no-referrer", "no-referrer-when-downgrade", "origin",
+    "origin-when-cross-origin", "same-origin", "strict-origin",
+    "strict-origin-when-cross-origin", "unsafe-url",
+  ]);
+  const recognized = value
+    .split(",")
+    .map((t) => t.trim().toLowerCase())
+    .filter((t) => known.has(t));
+  if (!recognized.length) return "the value is not a recognized policy";
+  if (recognized[recognized.length - 1] === "unsafe-url")
+    return "unsafe-url sends the full URL, query string included, to every origin";
+  return null;
+}
+
+/** Why a Permissions/Feature-Policy value is weak, or null. A bare *
+ *  allowlist (camera=*, camera=(self *), legacy "camera *") hands the
+ *  feature to every embedded origin. */
+export function permissionsPolicyWeakness(value: string): string | null {
+  return /(^|[\s=(,])\*(?=$|[\s,);])/.test(value)
+    ? "a feature is allowed for every origin (*)"
+    : null;
+}
+
 export function gradeFor(score: number): "A" | "B" | "C" | "D" | "F" {
   if (score >= 90) return "A";
   if (score >= 80) return "B";

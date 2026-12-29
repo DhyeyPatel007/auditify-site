@@ -25,11 +25,15 @@ import {
   ScanError,
   attr,
   countTag,
+  cspScriptWeakness,
   findTags,
   fmtBytes,
+  frameProtection,
   getTitle,
   gradeFor,
   isPublicIp,
+  permissionsPolicyWeakness,
+  referrerPolicyWeakness,
   validateTarget,
 } from "./_lib/scan-helpers.js";
 
@@ -436,22 +440,9 @@ async function runChecks(inp: AuditInput): Promise<Check[]> {
   if (!cspVal) {
     checks.push(c("csp", "No Content-Security-Policy", "fail", "missing", "Without a CSP, any injected script runs with full page privileges.", "Add a Content-Security-Policy header; start with default-src 'self'.", 3));
   } else {
-    // A present-but-permissive CSP gives false confidence — check the
-    // script directive (falling back to default-src) for gaping holes.
-    const scriptDir =
-      /script-src\s+([^;]+)/i.exec(cspVal)?.[1] ??
-      /default-src\s+([^;]+)/i.exec(cspVal)?.[1] ??
-      "";
-    const weak =
-      !scriptDir
-        ? "the policy has no script-src or default-src directive"
-        : /'unsafe-inline'/.test(scriptDir)
-          ? "script-src allows 'unsafe-inline'"
-          : /'unsafe-eval'/.test(scriptDir)
-            ? "script-src allows 'unsafe-eval'"
-            : /(^|\s)\*(?=\s|;|$)/.test(scriptDir)
-              ? "script-src allows scripts from any origin (*)"
-              : null;
+    // A present-but-permissive CSP gives false confidence — evaluate the
+    // effective script directive (script-src-elem > script-src > default-src).
+    const weak = cspScriptWeakness(cspVal);
     checks.push(
       weak
         ? c("csp", "Content-Security-Policy too permissive", "warn", "weak", `A CSP is set, but ${weak} — most XSS payloads would still run.`, "Tighten script-src: remove 'unsafe-inline'/'unsafe-eval' and wildcards.", 3)
@@ -460,11 +451,10 @@ async function runChecks(inp: AuditInput): Promise<Check[]> {
   }
 
   const xfo = H("x-frame-options");
-  const frameAnc = cspVal && /frame-ancestors/.test(cspVal);
   checks.push(
-    xfo || frameAnc
+    frameProtection(xfo, cspVal)
       ? c("x-frame-options", "Clickjacking protection", "pass", xfo ?? "frame-ancestors", "The page can't be embedded in a hostile iframe.", "No action needed.", 2)
-      : c("x-frame-options", "No clickjacking protection", "warn", "missing", "The page can be framed by any site, enabling clickjacking.", "Send X-Frame-Options: DENY or SAMEORIGIN.", 2)
+      : c("x-frame-options", "No clickjacking protection", "warn", xfo ? "invalid" : "missing", "The page can be framed by any site, enabling clickjacking.", "Send X-Frame-Options: DENY or SAMEORIGIN, or a CSP frame-ancestors directive.", 2)
   );
 
   const xcto = H("x-content-type-options");
@@ -475,17 +465,23 @@ async function runChecks(inp: AuditInput): Promise<Check[]> {
   );
 
   const rp = H("referrer-policy");
+  const rpWeak = rp ? referrerPolicyWeakness(rp) : null;
   checks.push(
-    rp
-      ? c("referrer-policy", "Referrer-Policy set", "pass", rp.split(",")[0].trim(), "Controls how much of the URL leaks to other sites on navigation.", "No action needed.", 1)
-      : c("referrer-policy", "No Referrer-Policy", "warn", "missing", "Full URLs (including query strings) may leak to third parties.", "Send Referrer-Policy: strict-origin-when-cross-origin.", 1)
+    rp && !rpWeak
+      ? c("referrer-policy", "Referrer-Policy set", "pass", rp.split(",").pop()!.trim(), "Controls how much of the URL leaks to other sites on navigation.", "No action needed.", 1)
+      : rp
+        ? c("referrer-policy", "Referrer-Policy too permissive", "warn", rp.trim(), `A Referrer-Policy is set, but ${rpWeak}.`, "Send Referrer-Policy: strict-origin-when-cross-origin.", 1)
+        : c("referrer-policy", "No Referrer-Policy", "warn", "missing", "Full URLs (including query strings) may leak to third parties.", "Send Referrer-Policy: strict-origin-when-cross-origin.", 1)
   );
 
   const pp = H("permissions-policy") || H("feature-policy");
+  const ppWeak = pp ? permissionsPolicyWeakness(pp) : null;
   checks.push(
-    pp
+    pp && !ppWeak
       ? c("permissions-policy", "Permissions-Policy set", "pass", "present", "Browser features (camera, mic, location) are explicitly gated.", "No action needed.", 1)
-      : c("permissions-policy", "No Permissions-Policy", "warn", "missing", "Powerful browser features default to whatever the browser allows.", "Send Permissions-Policy: camera=(), microphone=(), geolocation=().", 1)
+      : pp
+        ? c("permissions-policy", "Permissions-Policy too permissive", "warn", "wildcard", `A Permissions-Policy is set, but ${ppWeak}.`, "Scope features to self or none: camera=(), microphone=(), geolocation=().", 1)
+        : c("permissions-policy", "No Permissions-Policy", "warn", "missing", "Powerful browser features default to whatever the browser allows.", "Send Permissions-Policy: camera=(), microphone=(), geolocation=().", 1)
   );
 
   const serverHdr = H("server");

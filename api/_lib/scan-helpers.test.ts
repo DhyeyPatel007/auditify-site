@@ -3,11 +3,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   attr,
+  cspScriptWeakness,
   findTags,
   fmtBytes,
+  frameProtection,
   getTitle,
   gradeFor,
   isPublicIp,
+  permissionsPolicyWeakness,
+  referrerPolicyWeakness,
   stripToText,
   validateTarget,
 } from "./scan-helpers.ts";
@@ -97,4 +101,43 @@ test("getTitle, stripToText, fmtBytes, gradeFor basics", () => {
   assert.equal(fmtBytes(2048), "2 KB");
   assert.equal(gradeFor(95), "A");
   assert.equal(gradeFor(40), "F");
+});
+
+test("security headers: presence alone does not pass", () => {
+  // script-src-elem overrides script-src/default-src for <script> elements.
+  assert.match(
+    cspScriptWeakness("default-src 'none'; script-src-elem 'unsafe-inline'")!,
+    /script-src-elem/
+  );
+  assert.equal(cspScriptWeakness("script-src 'self' https://cdn.example.com"), null);
+  // A nonce makes browsers ignore 'unsafe-inline' — not a weakness.
+  assert.equal(cspScriptWeakness("script-src 'unsafe-inline' 'nonce-abc123'"), null);
+  assert.match(cspScriptWeakness("script-src https:")!, /any https origin/);
+  assert.match(cspScriptWeakness("img-src *")!, /no script-src/);
+  // First directive wins; a later stricter duplicate is ignored by browsers.
+  assert.match(
+    cspScriptWeakness("script-src 'unsafe-eval'; script-src 'self'")!,
+    /unsafe-eval/
+  );
+
+  assert.equal(frameProtection("DENY", null), true);
+  assert.equal(frameProtection("allowall", null), false);
+  assert.equal(frameProtection(null, "frame-ancestors 'self'"), true);
+  assert.equal(frameProtection(null, "frame-ancestors *"), false);
+  // The word inside another directive's value is not frame-ancestors.
+  assert.equal(frameProtection(null, "report-uri /frame-ancestors"), false);
+
+  assert.equal(referrerPolicyWeakness("strict-origin-when-cross-origin"), null);
+  assert.match(referrerPolicyWeakness("unsafe-url")!, /unsafe-url/);
+  // Last recognized token in a fallback list is the effective policy.
+  assert.equal(referrerPolicyWeakness("unsafe-url, strict-origin"), null);
+  assert.match(referrerPolicyWeakness("banana")!, /not a recognized/);
+
+  assert.equal(permissionsPolicyWeakness("camera=(), microphone=(self)"), null);
+  assert.match(permissionsPolicyWeakness("camera=*")!, /every origin/);
+  assert.match(permissionsPolicyWeakness("geolocation=(self *)")!, /every origin/);
+  assert.equal(
+    permissionsPolicyWeakness('geolocation=(self "https://*.example.com")'),
+    null
+  );
 });
